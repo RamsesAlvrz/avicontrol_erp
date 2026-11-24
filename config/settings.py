@@ -37,9 +37,18 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    # Terceros
+    'rest_framework',   # API REST (Lab 08)
+    'corsheaders',      # Permite que React (puerto 5173) consuma la API (Lab 12)
+    # App base del proyecto (core): granjas, galpones, lotes, sanidad, producción
     'granjas',
-    'rest_framework',
-    'corsheaders',
+    # Laboratorio 13 - Parte 1: tienda en línea simple de huevos AviControl (B2C)
+    'catalogo',         # Productos que se muestran y se venden
+    'pedidos',          # Pedido (cabecera) y sus líneas (detalle)
+    # Laboratorio 13 - Parte 2: proyecto integrador, comercio B2B de AviControl
+    'clientes',         # Distribuidoras, bodegas y mercados que compran jabas
+    'ventas',           # Orden de venta (principal), detalle y pago
+    'despachos',        # Entrega de las órdenes con su transporte
 ]
 
 MIDDLEWARE = [

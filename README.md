@@ -527,3 +527,98 @@ En la verificación local del Laboratorio 12 se obtuvo **0 errores y 0 advertenc
 
 ### Nota de seguridad
 Esta integración se probó en entorno de desarrollo local. Antes de usarla en producción se deben configurar autenticación, permisos por usuario, protección de credenciales, CORS restringido y `DEBUG=False`.
+
+---
+
+## Laboratorio 13 — Diseño de la aplicación de comercio electrónico
+
+### Objetivo
+Antes de escribir los modelos (Semana 14) y las pantallas (Semana 15) se diseñó la parte comercial de AviControl ERP: tipo de comercio, módulos, roles, requisitos, reglas de negocio, arquitectura, estructura de carpetas y mapa de rutas. En la Parte 1 se practicó con una tienda en línea simple de huevos (B2C) y en la Parte 2 se aplicó al proyecto integrador (venta B2B a distribuidoras).
+
+### Tipo de comercio y canales
+| Aplicación | Tipo | Quién vende a quién | Canales |
+| --- | --- | --- | --- |
+| Tienda de huevos AviControl (Parte 1) | B2C | La granja vende bandejas de huevo al consumidor final | Web (React), app móvil y redes sociales que consumen la misma API |
+| AviControl ERP comercial (Parte 2) | B2B | La granja vende jabas de huevo a distribuidoras, bodegas y mercados | Panel web (React), app móvil del cliente/repartidor y WhatsApp Business |
+
+### Módulos (Parte 2)
+| Módulo | App de Django | Estado | Semana |
+| --- | --- | --- | --- |
+| Infraestructura, lotes, sanidad y producción de huevo (stock de jabas) | `granjas` (core) | Construido (Labs 3–12) | — |
+| Panel administrativo de lotes | `frontend/src/components/PanelLotes.jsx` | Construido (Labs 11–12) | — |
+| Catálogo mayorista de jabas | `ventas` + `granjas.ProduccionHuevo` | Diseñado | S14 (API) · S15 (pantallas) |
+| Clientes | `clientes` | Diseñado | S14 · S15 |
+| Órdenes de venta, detalle y pagos | `ventas` | Parcial (API de órdenes de solo lectura, Lab 08) | S14 · S15 · S16 (pagos) |
+| Despachos | `despachos` | Diseñado | S14 · S15 |
+| Usuarios, roles y seguridad | `django.contrib.auth` + permisos DRF | Pendiente | S16 |
+
+### Roles
+| Rol | Qué puede hacer | Pantallas |
+| --- | --- | --- |
+| Visitante | Ver el catálogo mayorista | `/catalogo` |
+| Cliente mayorista | Armar el carrito, confirmar pedidos y ver sus órdenes | `/carrito`, `/checkout`, `/mis-pedidos` |
+| Administrador comercial | Gestionar clientes, órdenes, despachos, lotes y stock | `/panel/ordenes`, `/panel/clientes`, `/panel/despachos`, `/panel/lotes` |
+
+### Requisitos
+| ID | Tipo | Requisito | Criterio de aceptación |
+| --- | --- | --- | --- |
+| RF-01 | Funcional | Listar el catálogo de jabas con precio y stock | `GET /api/productos-avicolas/` responde 200 y la pantalla muestra todas las categorías con stock > 0 |
+| RF-02 | Funcional | Registrar una orden de venta con varias líneas | `POST /api/ordenes/` responde 201 con la orden y su detalle |
+| RF-03 | Funcional | Rechazar un pedido que supere el stock | Responde 400 con el mensaje y el stock no cambia |
+| RF-04 | Funcional | Cambiar el estado de entrega de una orden | `PATCH /api/ordenes/{id}/` responde 200 y el panel lo muestra sin recargar |
+| RF-05 | Funcional | Buscar órdenes por cliente y estado | `?search=` y `?estado=` devuelven solo las coincidencias |
+| RNF-01 | No funcional | Rendimiento | El listado de órdenes responde en menos de 2 s con 500 registros y usa `select_related` (1 consulta) |
+| RNF-02 | No funcional | Seguridad | Sin token válido, crear o modificar órdenes responde 401/403 |
+| RNF-03 | No funcional | Usabilidad | Toda pantalla muestra carga, error y lista vacía; ningún error deja la pantalla en blanco |
+
+### Reglas de negocio
+| Regla | Dónde se aplica | Error que evita |
+| --- | --- | --- |
+| La cantidad de jabas no supera el stock disponible | Django (serializer + `transaction.atomic`); React solo avisa | Vender huevo que no existe |
+| El precio se lee de la base de datos, no del navegador | Django | Que alguien envíe un precio manipulado |
+| Montos con `DecimalField`, nunca `float` | Django (modelo) | Errores de redondeo en el total |
+| La orden y su detalle se guardan juntos (todo o nada) | Django (`transaction.atomic`) | Órdenes sin detalle o stock descontado a medias |
+| El RUC del cliente tiene 11 dígitos y es único | Django (serializer); React valida el formato antes de enviar | Clientes duplicados |
+
+### Arquitectura y flujo principal
+`Usuario → React (pages y components) → Axios (src/api.js) → Django: URL → Router → ViewSet de la app → Serializer (valida y convierte a JSON) → ORM → SQLite → Response (JSON + código) → React actualiza el estado y vuelve a dibujar.`
+
+Flujo de una venta B2B: el cliente arma el carrito en React → confirma → `POST /api/ordenes/` → Django valida stock y precio, crea `OrdenVenta` + `DetalleVenta` y descuenta stock en una transacción (estado **PENDIENTE**) → se registra el pago (**PAGADA**) → se asigna un despacho (**EN_RUTA**) → se entrega (**ENTREGADO**).
+
+Entidades previstas para la Semana 14: `Cliente`, **`OrdenVenta` (principal)**, **`DetalleVenta` (detalle)**, `Pago`, `Despacho`, `Transporte`, `ProduccionHuevo` (stock).
+
+### Estructura de carpetas
+```
+avicontrol_erp/
+├── config/            # settings.py, urls.py
+├── granjas/           # app core (Labs 3–12)
+├── catalogo/          # Lab 13 · Parte 1: productos de la tienda de huevos
+├── pedidos/           # Lab 13 · Parte 1: pedido y detalle
+├── clientes/          # Lab 13 · Parte 2: distribuidoras y bodegas
+├── ventas/            # Lab 13 · Parte 2: orden de venta, detalle y pago
+├── despachos/         # Lab 13 · Parte 2: entregas y transporte
+└── frontend/src/
+    ├── api.js         # instancia de Axios (baseURL de la API)
+    ├── rutas.js       # mapa de rutas API ↔ React
+    ├── components/    # piezas reutilizables (ProductoCard, OrdenFila, ...)
+    ├── pages/         # pantallas completas (ProductosPage, PanelOrdenesPage, ...)
+    └── practica/      # ejercicios de práctica de los Labs 11–12
+```
+
+### Mapa de rutas
+| Recurso | Ruta de la API (Django) | Ruta de React | Página |
+| --- | --- | --- | --- |
+| Catálogo mayorista | `/api/productos-avicolas/` | `/catalogo` | `CatalogoMayoristaPage.jsx` |
+| Carrito | — (vive en React) | `/carrito` | `CarritoPage.jsx` |
+| Confirmar pedido | `POST /api/ordenes/` | `/checkout` | `CheckoutPage.jsx` |
+| Mis pedidos | `/api/ordenes/?cliente={id}` | `/mis-pedidos` | `MisPedidosPage.jsx` |
+| Inicio de sesión | `/api/token/` | `/login` | `LoginPage.jsx` |
+| Órdenes (panel) | `/api/ordenes/` | `/panel/ordenes` | `PanelOrdenesPage.jsx` |
+| Clientes (panel) | `/api/clientes/` | `/panel/clientes` | `PanelClientesPage.jsx` |
+| Despachos (panel) | `/api/despachos/` | `/panel/despachos` | `PanelDespachosPage.jsx` |
+| Lotes (panel) | `/api/lotes/` | `/panel/lotes` | `components/PanelLotes.jsx` |
+
+La ruta de la API devuelve datos en JSON y la consume Axios; la ruta de React es la dirección que ve el usuario en el navegador y decide qué pantalla dibujar. El mismo mapa está en `frontend/src/rutas.js`.
+
+### Verificación
+`python manage.py check` → *System check identified no issues (0 silenced).* · `npm run lint` → *Found 0 warnings and 0 errors.* · `npm run build` → *103 modules transformed, built correctamente.* `node_modules/` y `dist/` no se suben al repositorio.
