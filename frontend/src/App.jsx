@@ -1,10 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import './App.css'
 import Practica from './practica/Practica'
 import ListaPractica from './practica/ListaPractica'
 import PanelLotes from './components/PanelLotes'
 import ProductosPage from './pages/ProductosPage'
 import PanelOrdenesPage from './pages/PanelOrdenesPage'
+import Login from './pages/Login'
+import MisPedidos from './pages/MisPedidos'
+import api, { borrarToken, obtenerToken } from './api'
 import Tarjeta from './components/Tarjeta'
 import ListaEquipos from './components/ListaEquipos'
 import ListaOrdenes from './components/ListaOrdenes'
@@ -57,10 +60,40 @@ const VISTAS = {
   lab12: 'Equipamientos API (Lab 12)',
   tienda: 'Tienda de huevos (Lab 14 — Parte 1)',
   ordenes: 'Órdenes de venta (Lab 14 — Parte 2)',
+  mispedidos: 'Mis pedidos (Lab 15)',
 }
 
 function App() {
-  const [vista, setVista] = useState('panel')
+  const [vista, setVista] = useState('ordenes')
+  // Lab 15: sesión del usuario. null = sin sesión -> se muestra el Login.
+  const [usuario, setUsuario] = useState(null)
+  const [verificando, setVerificando] = useState(() => Boolean(obtenerToken()))
+
+  // Al abrir la app, si hay un token guardado se valida con /api/me/ (si fue borrado, responde 401).
+  useEffect(() => {
+    if (!obtenerToken()) return
+    api.get('/me/')
+      .then((r) => setUsuario(r.data))
+      .catch(() => setUsuario(null))
+      .finally(() => setVerificando(false))
+  }, [])
+
+  // El interceptor de api.js avisa con este evento cuando la API responde 401.
+  useEffect(() => {
+    const alExpirar = () => setUsuario(null)
+    window.addEventListener('sesion-expirada', alExpirar)
+    return () => window.removeEventListener('sesion-expirada', alExpirar)
+  }, [])
+
+  async function cerrarSesion() {
+    try { await api.post('/logout/') } catch { /* si falla, igual se limpia el navegador */ }
+    borrarToken()
+    setUsuario(null)
+    setVista('ordenes')
+  }
+
+  if (verificando) return <p className="contenedor-principal">Verificando sesión...</p>
+  if (!usuario) return <Login onIngresar={setUsuario} />
 
   return (
     <>
@@ -75,6 +108,10 @@ function App() {
             {etiqueta}
           </button>
         ))}
+        <span className="sesion">
+          {usuario.username} · <strong>{usuario.perfil}</strong>
+          <button type="button" className="boton-secundario" onClick={cerrarSesion}>Cerrar sesión</button>
+        </span>
       </nav>
 
       {vista === 'panel' && <PanelLotes />}
@@ -82,7 +119,8 @@ function App() {
       {vista === 'lab10' && <Laboratorio10 />}
       {vista === 'lab12' && <ListaPractica />}
       {vista === 'tienda' && <ProductosPage />}
-      {vista === 'ordenes' && <PanelOrdenesPage />}
+      {vista === 'ordenes' && <PanelOrdenesPage perfil={usuario.perfil} />}
+      {vista === 'mispedidos' && <MisPedidos usuario={usuario} />}
     </>
   )
 }

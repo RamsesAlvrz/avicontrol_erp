@@ -133,3 +133,7 @@ button:disabled { background: #bdbdbd; cursor: not-allowed; }
   .filtros-panel { flex-direction: column; align-items: stretch; }
   .tabla-panel { display: block; overflow-x: auto; }
 }
+
+/* ===== Laboratorio 15: sesión ===== */
+.sesion { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 0.9em; }
+.login { max-width: 420px; }

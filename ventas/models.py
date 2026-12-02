@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from django.db import models
 
 from clientes.models import Cliente
@@ -51,6 +52,10 @@ class OrdenVenta(models.Model):
     estado = models.CharField(max_length=10, choices=ESTADOS, default=PENDIENTE)
     total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     observacion = models.CharField(max_length=200, blank=True)
+    # Lab 15: usuario que registró la orden. Lo asigna el servidor con request.user (nunca React).
+    # PROTECT: no se puede borrar un usuario que tiene ventas registradas (auditoría).
+    registrado_por = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True,
+                                       related_name='ordenes_registradas')
 
     class Meta:
         verbose_name = 'Orden de venta'

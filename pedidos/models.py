@@ -1,3 +1,4 @@
+from django.contrib.auth.models import User
 from django.db import models
 
 from catalogo.models import Producto
@@ -14,6 +15,9 @@ class Cliente(models.Model):
 
     nombre = models.CharField(max_length=100)
     correo = models.EmailField(unique=True)
+    # Lab 15: cada cliente inicia sesión con su propio usuario (contraseña con hash en auth_user).
+    # CASCADE: si se elimina la cuenta, se elimina su ficha de cliente (los pedidos lo impiden con PROTECT).
+    usuario = models.OneToOneField(User, on_delete=models.CASCADE, null=True, blank=True, related_name='cliente_tienda')
 
     def __str__(self):
         return self.nombre

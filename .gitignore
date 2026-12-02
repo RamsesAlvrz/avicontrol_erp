@@ -3,3 +3,7 @@ __pycache__/
 venv/
 .venv/
 .vscode/
+# Lab 15: secretos y variables de entorno
+.env
+*.env
+!.env.example
