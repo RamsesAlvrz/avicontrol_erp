@@ -16,8 +16,10 @@ router.register(
     basename='equipamiento'
 )
 
+# Lab 14: la ruta /api/ordenes/ pasa a la app ventas (órdenes B2B).
+# Las órdenes históricas de la app granjas (Labs 07-08) se consultan aquí.
 router.register(
-    'ordenes',
+    'ordenes-granja',
     OrdenVentaViewSet,
     basename='ordenventa'
 )

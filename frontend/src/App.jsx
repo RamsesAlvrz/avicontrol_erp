@@ -3,6 +3,8 @@ import './App.css'
 import Practica from './practica/Practica'
 import ListaPractica from './practica/ListaPractica'
 import PanelLotes from './components/PanelLotes'
+import ProductosPage from './pages/ProductosPage'
+import PanelOrdenesPage from './pages/PanelOrdenesPage'
 import Tarjeta from './components/Tarjeta'
 import ListaEquipos from './components/ListaEquipos'
 import ListaOrdenes from './components/ListaOrdenes'
@@ -53,6 +55,8 @@ const VISTAS = {
   practica: 'Práctica Cafetería (Lab 11 — Parte 1)',
   lab10: 'Laboratorio 10',
   lab12: 'Equipamientos API (Lab 12)',
+  tienda: 'Tienda de huevos (Lab 14 — Parte 1)',
+  ordenes: 'Órdenes de venta (Lab 14 — Parte 2)',
 }
 
 function App() {
@@ -77,6 +81,8 @@ function App() {
       {vista === 'practica' && <Practica />}
       {vista === 'lab10' && <Laboratorio10 />}
       {vista === 'lab12' && <ListaPractica />}
+      {vista === 'tienda' && <ProductosPage />}
+      {vista === 'ordenes' && <PanelOrdenesPage />}
     </>
   )
 }
