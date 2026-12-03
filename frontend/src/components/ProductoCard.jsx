@@ -1,13 +1,23 @@
 // ==========================================================
-// ProductoCard (componente)
-// Laboratorio 13 - Parte 1: tienda en línea simple de huevos AviControl (B2C)
-// ==========================================================
-// Tarjeta de UN producto del catálogo: nombre, categoría, precio con
-// Number(precio).toFixed(2), stock y botón "Agregar al carrito" (desactivado
-// si el stock es 0). No guarda estado propio: avisa al padre con onAgregar.
+// ProductoCard — tarjeta de UN producto de la tienda de huevos AviControl
+// Laboratorio 14 - Parte 1, Ejercicio 7
 //
-// Props previstas: producto (objeto), onAgregar (función)
-//
-// Archivo vacío a propósito: en la Semana 13 solo se crea la estructura.
-// El componente se implementa en la Semana 15.
+// Solo recibe datos por props y los dibuja: no guarda estado ni llama a la API.
+// Props: producto (objeto que devuelve GET /api/productos/)
 // ==========================================================
+function ProductoCard({ producto }) {
+  const agotado = producto.stock === 0 || !producto.activo
+
+  return (
+    <div className="card-item">
+      <span className="badge-ok">{producto.categoria_nombre}</span>
+      <h3>{producto.nombre}</h3>
+      {/* La API entrega el precio como texto ("18.50"): se convierte con Number() */}
+      <p><strong>Precio:</strong> S/ {Number(producto.precio).toFixed(2)}</p>
+      <p><strong>Stock:</strong> {producto.stock} unidades</p>
+      {agotado && <p className="error-form">No disponible</p>}
+    </div>
+  )
+}
+
+export default ProductoCard

@@ -1,11 +1,22 @@
 // ==========================================================
-// OrdenFila (componente)
-// Laboratorio 13 - Parte 2: proyecto integrador AviControl ERP (comercio B2B)
+// OrdenFila — una fila del listado de órdenes (Laboratorio 14 - Parte 2)
+// No llama a la API: solo avisa al padre con onVerDetalle(id).
+// Props: orden (objeto de GET /api/ordenes/), onVerDetalle (función)
 // ==========================================================
-// Fila de una orden en el panel, con botones que avisan al padre.
-//
-// Props previstas: orden, onCambiarEstado(id, estado), onVerDetalle(id)
-//
-// Archivo vacío a propósito: en la Semana 13 solo se crea la estructura.
-// El componente se implementa en la Semana 15.
-// ==========================================================
+function OrdenFila({ orden, onVerDetalle }) {
+  const pagada = orden.estado !== 'PENDIENTE' && orden.estado !== 'CANCELADO'
+  return (
+    <tr>
+      <td><strong>{orden.numero}</strong></td>
+      <td>{orden.cliente_razon_social}</td>
+      <td>{new Date(orden.fecha).toLocaleDateString('es-PE')}</td>
+      <td><span className={pagada ? 'badge-ok' : 'badge-warn'}>{orden.estado}</span></td>
+      <td>S/ {Number(orden.total).toFixed(2)}</td>
+      <td className="acciones">
+        <button type="button" onClick={() => onVerDetalle(orden.id)}>Ver detalle</button>
+      </td>
+    </tr>
+  )
+}
+
+export default OrdenFila

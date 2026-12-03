@@ -622,3 +622,70 @@ La ruta de la API devuelve datos en JSON y la consume Axios; la ruta de React es
 
 ### Verificación
 `python manage.py check` → *System check identified no issues (0 silenced).* · `npm run lint` → *Found 0 warnings and 0 errors.* · `npm run build` → *103 modules transformed, built correctamente.* `node_modules/` y `dist/` no se suben al repositorio.
+
+---
+
+## Laboratorio 14 — Componentes de la aplicación de comercio electrónico
+
+### Componentes y recorrido de una solicitud
+| Componente | Tecnología | Archivos |
+| --- | --- | --- |
+| Base de datos | SQLite + modelos del ORM | `catalogo/models.py`, `pedidos/models.py`, `clientes/models.py`, `ventas/models.py`, `despachos/models.py` |
+| Rutas | `DefaultRouter` de DRF | `config/urls.py` (todas bajo `/api/`) |
+| Controladores | ViewSets de DRF (en Django se llaman *views*) | `*/api_views.py` |
+| Validación y JSON | Serializers con `validate_<campo>` | `*/serializers.py` |
+| Vistas | Páginas de React con Axios | `frontend/src/pages/` |
+| Módulo de pago | Pasarela externa (Semana 16); hoy pago simulado | `pedidos/api_views.py` (`pagar_pedido`), `ventas/api_views.py` (`pagar`) |
+
+`Vista de React (useEffect) → Axios (api.get) → router → ViewSet → Serializer → Modelo → SQLite → Response (JSON + código) → React vuelve a dibujar.`
+
+### Parte 1 — Tienda de huevos AviControl (B2C)
+- Modelos `Categoria` y `Producto` (`catalogo`), y `Cliente`, `Pedido`, `DetallePedido` y `Pago` (`pedidos`), con `DecimalField` para el dinero, `choices` para los estados y `on_delete` justificado (`PROTECT` en categorías, productos, clientes y pagos; `CASCADE` en las líneas del pedido).
+- `ProductoSerializer.validate_precio` (precio > 0) y `ProductoViewSet` con búsqueda (`?search=`).
+- `POST /api/pedidos/crear/`: `transaction.atomic`, descuento de stock con `F()` solo si alcanza, precio tomado de la base de datos y total calculado en Django (201 o 400 sin cambios en el stock).
+- `POST /api/pedidos/{id}/pagar/`: pago simulado que registra `Pago` y pasa el pedido a `PAGADO`.
+- React: `pages/ProductosPage.jsx` + `components/ProductoCard.jsx` (pestaña "Tienda de huevos").
+
+### Parte 2 — AviControl ERP: ventas B2B de jabas de huevo
+| Pieza | Implementación |
+| --- | --- |
+| Modelos | `clientes.Cliente`, `ventas.ProductoAvicola`, **`ventas.OrdenVenta` (principal)**, **`ventas.DetalleVenta` (detalle)**, `ventas.Pago`, `despachos.Despacho` |
+| Reglas del serializer | `validate_ruc` (11 dígitos), `validate_precio_jaba` (> 0), `validate_lineas` (sin repetidos), `validate_estado` (no se edita una orden cancelada o entregada), cantidad de jabas entre 1 y 500 |
+| ViewSet | `OrdenVentaViewSet`: listar con `?search=` y `?estado=`, crear con `transaction.atomic` + `F()` + total en Django, editar (PATCH), eliminar solo órdenes pendientes devolviendo el stock, y `POST /pagar/` |
+| Vistas de React | `pages/PanelOrdenesPage.jsx` (listado con carga, error y vacío) y `pages/OrdenDetallePage.jsx` (detalle `/ordenes/:id` con estado local) |
+
+### Rutas de la API
+| Método | Ruta | Acción |
+| --- | --- | --- |
+| GET, POST | `/api/productos/` | Listar (con `?search=`) y crear productos de la tienda |
+| GET, PUT, PATCH, DELETE | `/api/productos/{id}/` | Ver, editar y eliminar un producto |
+| POST | `/api/pedidos/crear/` | Registrar un pedido de la tienda |
+| POST | `/api/pedidos/{id}/pagar/` | Pago simulado del pedido |
+| GET, POST | `/api/clientes/` | Clientes mayoristas |
+| GET, POST | `/api/productos-avicolas/` | Catálogo mayorista de jabas |
+| GET, POST | `/api/ordenes/` | Listar (`?search=`, `?estado=`) y registrar órdenes de venta |
+| GET, PATCH, DELETE | `/api/ordenes/{id}/` | Ver, editar y eliminar una orden |
+| POST | `/api/ordenes/{id}/pagar/` | Pago simulado de la orden |
+| GET, POST | `/api/despachos/` | Despachos de órdenes pagadas |
+| GET | `/api/ordenes-granja/` | Órdenes históricas de la app granjas (antes `/api/ordenes/`) |
+
+### Módulo de pago (se implementa en la Semana 16)
+- **Cuándo se invoca:** cuando el cliente confirma la orden (`OrdenVenta` en `PENDIENTE`) y elige pagar. En B2B también se aceptan Yape y transferencia, que el administrador confirma con la referencia de la operación.
+- **Flujo:** React muestra el formulario de la pasarela (Culqi, Niubiz o Mercado Pago) → el cliente escribe su tarjeta **en el formulario de la pasarela** → la pasarela devuelve un **token** → React envía a Django solo el token y el id de la orden → Django cobra con el token llamando a la pasarela, con el **monto calculado por el servidor** → si la pasarela aprueba, Django crea el `Pago` y la orden pasa a `PAGADO`.
+- **Datos que se envían a la pasarela:** monto (en céntimos), moneda (PEN), descripción y número de la orden, correo del cliente y el token de la tarjeta.
+- **Estados de la orden:** `PENDIENTE` → `PAGADO` → `EN_RUTA` → `ENTREGADO`, o `CANCELADO` (orden anulada o pago rechazado).
+- **Qué se guarda:** monto, método, fecha, estado y la referencia o id de la transacción que devuelve la pasarela.
+- **Qué nunca se guarda:** el número completo de la tarjeta, la fecha de vencimiento, el CVV ni el token de un solo uso.
+
+### Ejecución
+```powershell
+# Terminal 1 — Django (raíz del proyecto)
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
+# Terminal 2 — React
+cd frontend
+npm install
+npm run dev
+```
+Abrir `http://localhost:5173/` (pestañas "Tienda de huevos" y "Órdenes de venta") y `http://127.0.0.1:8000/api/` (API navegable).

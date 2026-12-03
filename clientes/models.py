@@ -1,15 +1,25 @@
 from django.db import models
 
 # ==========================================================
-# App `clientes` — Clientes comerciales
-# Laboratorio 13 - Parte 2: proyecto integrador AviControl ERP (comercio B2B).
-#
-# En la Semana 13 solo se diseña la estructura: los modelos completos
-# se escriben en la Semana 14. Entidades previstas:
-#   - Cliente        -> razón social, RUC/DNI (único), dirección, teléfono, usuario (1:1).
-#   - (En la Semana 14 se trasladará aquí el modelo Cliente que hoy vive en la app granjas.)
-#
-# Reglas de negocio que se validarán en Django (serializers / modelos):
-#   - El RUC debe tener 11 dígitos y ser único.
-#   - Un cliente solo puede consultar sus propios pedidos.
+# App `clientes` — Clientes mayoristas de AviControl ERP (B2B)
+# Laboratorio 14 - Parte 2, Ejercicio 10
 # ==========================================================
+
+
+class Cliente(models.Model):
+    """Distribuidora, bodega o mercado que compra jabas de huevo a la granja."""
+
+    razon_social = models.CharField(max_length=150)
+    # RUC peruano: 11 dígitos y único (la regla de formato se valida en el serializer).
+    ruc = models.CharField(max_length=11, unique=True)
+    direccion = models.CharField(max_length=200)
+    telefono = models.CharField(max_length=15, blank=True)
+    activo = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = 'Cliente mayorista'
+        verbose_name_plural = 'Clientes mayoristas'
+        ordering = ['razon_social']
+
+    def __str__(self):
+        return f'{self.razon_social} ({self.ruc})'
