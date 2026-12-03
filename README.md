@@ -527,3 +527,225 @@ En la verificación local del Laboratorio 12 se obtuvo **0 errores y 0 advertenc
 
 ### Nota de seguridad
 Esta integración se probó en entorno de desarrollo local. Antes de usarla en producción se deben configurar autenticación, permisos por usuario, protección de credenciales, CORS restringido y `DEBUG=False`.
+
+---
+
+## Laboratorio 13 — Diseño de la aplicación de comercio electrónico
+
+### Objetivo
+Antes de escribir los modelos (Semana 14) y las pantallas (Semana 15) se diseñó la parte comercial de AviControl ERP: tipo de comercio, módulos, roles, requisitos, reglas de negocio, arquitectura, estructura de carpetas y mapa de rutas. En la Parte 1 se practicó con una tienda en línea simple de huevos (B2C) y en la Parte 2 se aplicó al proyecto integrador (venta B2B a distribuidoras).
+
+### Tipo de comercio y canales
+| Aplicación | Tipo | Quién vende a quién | Canales |
+| --- | --- | --- | --- |
+| Tienda de huevos AviControl (Parte 1) | B2C | La granja vende bandejas de huevo al consumidor final | Web (React), app móvil y redes sociales que consumen la misma API |
+| AviControl ERP comercial (Parte 2) | B2B | La granja vende jabas de huevo a distribuidoras, bodegas y mercados | Panel web (React), app móvil del cliente/repartidor y WhatsApp Business |
+
+### Módulos (Parte 2)
+| Módulo | App de Django | Estado | Semana |
+| --- | --- | --- | --- |
+| Infraestructura, lotes, sanidad y producción de huevo (stock de jabas) | `granjas` (core) | Construido (Labs 3–12) | — |
+| Panel administrativo de lotes | `frontend/src/components/PanelLotes.jsx` | Construido (Labs 11–12) | — |
+| Catálogo mayorista de jabas | `ventas` + `granjas.ProduccionHuevo` | Diseñado | S14 (API) · S15 (pantallas) |
+| Clientes | `clientes` | Diseñado | S14 · S15 |
+| Órdenes de venta, detalle y pagos | `ventas` | Parcial (API de órdenes de solo lectura, Lab 08) | S14 · S15 · S16 (pagos) |
+| Despachos | `despachos` | Diseñado | S14 · S15 |
+| Usuarios, roles y seguridad | `django.contrib.auth` + permisos DRF | Pendiente | S16 |
+
+### Roles
+| Rol | Qué puede hacer | Pantallas |
+| --- | --- | --- |
+| Visitante | Ver el catálogo mayorista | `/catalogo` |
+| Cliente mayorista | Armar el carrito, confirmar pedidos y ver sus órdenes | `/carrito`, `/checkout`, `/mis-pedidos` |
+| Administrador comercial | Gestionar clientes, órdenes, despachos, lotes y stock | `/panel/ordenes`, `/panel/clientes`, `/panel/despachos`, `/panel/lotes` |
+
+### Requisitos
+| ID | Tipo | Requisito | Criterio de aceptación |
+| --- | --- | --- | --- |
+| RF-01 | Funcional | Listar el catálogo de jabas con precio y stock | `GET /api/productos-avicolas/` responde 200 y la pantalla muestra todas las categorías con stock > 0 |
+| RF-02 | Funcional | Registrar una orden de venta con varias líneas | `POST /api/ordenes/` responde 201 con la orden y su detalle |
+| RF-03 | Funcional | Rechazar un pedido que supere el stock | Responde 400 con el mensaje y el stock no cambia |
+| RF-04 | Funcional | Cambiar el estado de entrega de una orden | `PATCH /api/ordenes/{id}/` responde 200 y el panel lo muestra sin recargar |
+| RF-05 | Funcional | Buscar órdenes por cliente y estado | `?search=` y `?estado=` devuelven solo las coincidencias |
+| RNF-01 | No funcional | Rendimiento | El listado de órdenes responde en menos de 2 s con 500 registros y usa `select_related` (1 consulta) |
+| RNF-02 | No funcional | Seguridad | Sin token válido, crear o modificar órdenes responde 401/403 |
+| RNF-03 | No funcional | Usabilidad | Toda pantalla muestra carga, error y lista vacía; ningún error deja la pantalla en blanco |
+
+### Reglas de negocio
+| Regla | Dónde se aplica | Error que evita |
+| --- | --- | --- |
+| La cantidad de jabas no supera el stock disponible | Django (serializer + `transaction.atomic`); React solo avisa | Vender huevo que no existe |
+| El precio se lee de la base de datos, no del navegador | Django | Que alguien envíe un precio manipulado |
+| Montos con `DecimalField`, nunca `float` | Django (modelo) | Errores de redondeo en el total |
+| La orden y su detalle se guardan juntos (todo o nada) | Django (`transaction.atomic`) | Órdenes sin detalle o stock descontado a medias |
+| El RUC del cliente tiene 11 dígitos y es único | Django (serializer); React valida el formato antes de enviar | Clientes duplicados |
+
+### Arquitectura y flujo principal
+`Usuario → React (pages y components) → Axios (src/api.js) → Django: URL → Router → ViewSet de la app → Serializer (valida y convierte a JSON) → ORM → SQLite → Response (JSON + código) → React actualiza el estado y vuelve a dibujar.`
+
+Flujo de una venta B2B: el cliente arma el carrito en React → confirma → `POST /api/ordenes/` → Django valida stock y precio, crea `OrdenVenta` + `DetalleVenta` y descuenta stock en una transacción (estado **PENDIENTE**) → se registra el pago (**PAGADA**) → se asigna un despacho (**EN_RUTA**) → se entrega (**ENTREGADO**).
+
+Entidades previstas para la Semana 14: `Cliente`, **`OrdenVenta` (principal)**, **`DetalleVenta` (detalle)**, `Pago`, `Despacho`, `Transporte`, `ProduccionHuevo` (stock).
+
+### Estructura de carpetas
+```
+avicontrol_erp/
+├── config/            # settings.py, urls.py
+├── granjas/           # app core (Labs 3–12)
+├── catalogo/          # Lab 13 · Parte 1: productos de la tienda de huevos
+├── pedidos/           # Lab 13 · Parte 1: pedido y detalle
+├── clientes/          # Lab 13 · Parte 2: distribuidoras y bodegas
+├── ventas/            # Lab 13 · Parte 2: orden de venta, detalle y pago
+├── despachos/         # Lab 13 · Parte 2: entregas y transporte
+└── frontend/src/
+    ├── api.js         # instancia de Axios (baseURL de la API)
+    ├── rutas.js       # mapa de rutas API ↔ React
+    ├── components/    # piezas reutilizables (ProductoCard, OrdenFila, ...)
+    ├── pages/         # pantallas completas (ProductosPage, PanelOrdenesPage, ...)
+    └── practica/      # ejercicios de práctica de los Labs 11–12
+```
+
+### Mapa de rutas
+| Recurso | Ruta de la API (Django) | Ruta de React | Página |
+| --- | --- | --- | --- |
+| Catálogo mayorista | `/api/productos-avicolas/` | `/catalogo` | `CatalogoMayoristaPage.jsx` |
+| Carrito | — (vive en React) | `/carrito` | `CarritoPage.jsx` |
+| Confirmar pedido | `POST /api/ordenes/` | `/checkout` | `CheckoutPage.jsx` |
+| Mis pedidos | `/api/ordenes/?cliente={id}` | `/mis-pedidos` | `MisPedidosPage.jsx` |
+| Inicio de sesión | `/api/token/` | `/login` | `LoginPage.jsx` |
+| Órdenes (panel) | `/api/ordenes/` | `/panel/ordenes` | `PanelOrdenesPage.jsx` |
+| Clientes (panel) | `/api/clientes/` | `/panel/clientes` | `PanelClientesPage.jsx` |
+| Despachos (panel) | `/api/despachos/` | `/panel/despachos` | `PanelDespachosPage.jsx` |
+| Lotes (panel) | `/api/lotes/` | `/panel/lotes` | `components/PanelLotes.jsx` |
+
+La ruta de la API devuelve datos en JSON y la consume Axios; la ruta de React es la dirección que ve el usuario en el navegador y decide qué pantalla dibujar. El mismo mapa está en `frontend/src/rutas.js`.
+
+### Verificación
+`python manage.py check` → *System check identified no issues (0 silenced).* · `npm run lint` → *Found 0 warnings and 0 errors.* · `npm run build` → *103 modules transformed, built correctamente.* `node_modules/` y `dist/` no se suben al repositorio.
+
+---
+
+## Laboratorio 14 — Componentes de la aplicación de comercio electrónico
+
+### Componentes y recorrido de una solicitud
+| Componente | Tecnología | Archivos |
+| --- | --- | --- |
+| Base de datos | SQLite + modelos del ORM | `catalogo/models.py`, `pedidos/models.py`, `clientes/models.py`, `ventas/models.py`, `despachos/models.py` |
+| Rutas | `DefaultRouter` de DRF | `config/urls.py` (todas bajo `/api/`) |
+| Controladores | ViewSets de DRF (en Django se llaman *views*) | `*/api_views.py` |
+| Validación y JSON | Serializers con `validate_<campo>` | `*/serializers.py` |
+| Vistas | Páginas de React con Axios | `frontend/src/pages/` |
+| Módulo de pago | Pasarela externa (Semana 16); hoy pago simulado | `pedidos/api_views.py` (`pagar_pedido`), `ventas/api_views.py` (`pagar`) |
+
+`Vista de React (useEffect) → Axios (api.get) → router → ViewSet → Serializer → Modelo → SQLite → Response (JSON + código) → React vuelve a dibujar.`
+
+### Parte 1 — Tienda de huevos AviControl (B2C)
+- Modelos `Categoria` y `Producto` (`catalogo`), y `Cliente`, `Pedido`, `DetallePedido` y `Pago` (`pedidos`), con `DecimalField` para el dinero, `choices` para los estados y `on_delete` justificado (`PROTECT` en categorías, productos, clientes y pagos; `CASCADE` en las líneas del pedido).
+- `ProductoSerializer.validate_precio` (precio > 0) y `ProductoViewSet` con búsqueda (`?search=`).
+- `POST /api/pedidos/crear/`: `transaction.atomic`, descuento de stock con `F()` solo si alcanza, precio tomado de la base de datos y total calculado en Django (201 o 400 sin cambios en el stock).
+- `POST /api/pedidos/{id}/pagar/`: pago simulado que registra `Pago` y pasa el pedido a `PAGADO`.
+- React: `pages/ProductosPage.jsx` + `components/ProductoCard.jsx` (pestaña "Tienda de huevos").
+
+### Parte 2 — AviControl ERP: ventas B2B de jabas de huevo
+| Pieza | Implementación |
+| --- | --- |
+| Modelos | `clientes.Cliente`, `ventas.ProductoAvicola`, **`ventas.OrdenVenta` (principal)**, **`ventas.DetalleVenta` (detalle)**, `ventas.Pago`, `despachos.Despacho` |
+| Reglas del serializer | `validate_ruc` (11 dígitos), `validate_precio_jaba` (> 0), `validate_lineas` (sin repetidos), `validate_estado` (no se edita una orden cancelada o entregada), cantidad de jabas entre 1 y 500 |
+| ViewSet | `OrdenVentaViewSet`: listar con `?search=` y `?estado=`, crear con `transaction.atomic` + `F()` + total en Django, editar (PATCH), eliminar solo órdenes pendientes devolviendo el stock, y `POST /pagar/` |
+| Vistas de React | `pages/PanelOrdenesPage.jsx` (listado con carga, error y vacío) y `pages/OrdenDetallePage.jsx` (detalle `/ordenes/:id` con estado local) |
+
+### Rutas de la API
+| Método | Ruta | Acción |
+| --- | --- | --- |
+| GET, POST | `/api/productos/` | Listar (con `?search=`) y crear productos de la tienda |
+| GET, PUT, PATCH, DELETE | `/api/productos/{id}/` | Ver, editar y eliminar un producto |
+| POST | `/api/pedidos/crear/` | Registrar un pedido de la tienda |
+| POST | `/api/pedidos/{id}/pagar/` | Pago simulado del pedido |
+| GET, POST | `/api/clientes/` | Clientes mayoristas |
+| GET, POST | `/api/productos-avicolas/` | Catálogo mayorista de jabas |
+| GET, POST | `/api/ordenes/` | Listar (`?search=`, `?estado=`) y registrar órdenes de venta |
+| GET, PATCH, DELETE | `/api/ordenes/{id}/` | Ver, editar y eliminar una orden |
+| POST | `/api/ordenes/{id}/pagar/` | Pago simulado de la orden |
+| GET, POST | `/api/despachos/` | Despachos de órdenes pagadas |
+| GET | `/api/ordenes-granja/` | Órdenes históricas de la app granjas (antes `/api/ordenes/`) |
+
+### Módulo de pago (se implementa en la Semana 16)
+- **Cuándo se invoca:** cuando el cliente confirma la orden (`OrdenVenta` en `PENDIENTE`) y elige pagar. En B2B también se aceptan Yape y transferencia, que el administrador confirma con la referencia de la operación.
+- **Flujo:** React muestra el formulario de la pasarela (Culqi, Niubiz o Mercado Pago) → el cliente escribe su tarjeta **en el formulario de la pasarela** → la pasarela devuelve un **token** → React envía a Django solo el token y el id de la orden → Django cobra con el token llamando a la pasarela, con el **monto calculado por el servidor** → si la pasarela aprueba, Django crea el `Pago` y la orden pasa a `PAGADO`.
+- **Datos que se envían a la pasarela:** monto (en céntimos), moneda (PEN), descripción y número de la orden, correo del cliente y el token de la tarjeta.
+- **Estados de la orden:** `PENDIENTE` → `PAGADO` → `EN_RUTA` → `ENTREGADO`, o `CANCELADO` (orden anulada o pago rechazado).
+- **Qué se guarda:** monto, método, fecha, estado y la referencia o id de la transacción que devuelve la pasarela.
+- **Qué nunca se guarda:** el número completo de la tarjeta, la fecha de vencimiento, el CVV ni el token de un solo uso.
+
+### Ejecución
+```powershell
+# Terminal 1 — Django (raíz del proyecto)
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py runserver
+# Terminal 2 — React
+cd frontend
+npm install
+npm run dev
+```
+Abrir `http://localhost:5173/` (pestañas "Tienda de huevos" y "Órdenes de venta") y `http://127.0.0.1:8000/api/` (API navegable).
+
+---
+
+## Laboratorio 15 — Seguridad de la aplicación
+
+### Capas de seguridad aplicadas
+| Capa | Medida | Dónde |
+| --- | --- | --- |
+| Contraseñas | Se guardan con hash PBKDF2-SHA256 (`create_user`, `check_password`); nunca en texto plano | `auth_user.password` |
+| Autenticación | Login con token: `POST /api/login/` (`obtain_auth_token`) devuelve `{"token": ...}`; el cliente envía `Authorization: Token <clave>` | `config/urls.py`, `config/settings.py` (`REST_FRAMEWORK`) |
+| Permisos | `IsAuthenticated` por defecto; permisos por acción con `get_permissions` y por perfil (`ventas/permisos.py`) | ViewSets de `catalogo`, `pedidos`, `clientes`, `ventas`, `despachos` |
+| Datos propios | `get_queryset` filtra por `request.user`: un cliente solo ve sus pedidos u órdenes; lo ajeno responde 404 | `PedidoViewSet`, `OrdenVentaViewSet` |
+| Validación | `validate_<campo>` en los serializers; total, número, fecha y `registrado_por` los calcula el servidor (`read_only`) | `pedidos/serializers.py`, `ventas/serializers.py` |
+| React | Login, token en `localStorage`, interceptor que envía el token y vuelve al login ante un 401, botón Cerrar sesión, opciones según el perfil | `frontend/src/api.js`, `pages/Login.jsx`, `App.jsx` |
+| Configuración | `DEBUG`, `SECRET_KEY` y `ALLOWED_HOSTS` desde variables de entorno; cookies seguras, HTTPS y HSTS cuando `DEBUG=False` | `config/settings.py`, `.env.example` |
+
+### Perfiles del panel
+| Perfil | Cómo se define | Qué puede hacer |
+| --- | --- | --- |
+| Administrador | `is_staff = True` | Todo: clientes, productos, órdenes (incluido eliminar), despachos |
+| Operador | Grupo `Operador` | Ver clientes y productos, registrar órdenes, cambiar su estado y programar despachos; no elimina ni edita clientes |
+| Cliente mayorista | Usuario vinculado a `clientes.Cliente` | Ver y registrar solo sus propias órdenes |
+
+### Rutas de sesión
+| Método | Ruta | Respuesta |
+| --- | --- | --- |
+| POST | `/api/login/` | 200 con el token, o 400 si las credenciales son incorrectas |
+| GET | `/api/me/` | Usuario y perfil (sin contraseña) |
+| POST | `/api/logout/` | 204: borra el token en el servidor |
+
+### Tabla de pruebas de seguridad
+| Prueba | Resultado esperado | Resultado obtenido |
+| --- | --- | --- |
+| `GET /api/ordenes/` sin token | 401 | 401 "Las credenciales de autenticación no se proveyeron." |
+| Login con contraseña incorrecta | 400 sin token | 400 "No puede iniciar sesión con las credenciales proporcionadas." |
+| Operador elimina una orden | 403 | 403 |
+| Operador crea o edita un cliente | 403 | 403 |
+| Cliente `santarosa` pide la orden de otro cliente (`/api/ordenes/2/`) | 404, sin datos | 404 |
+| Cliente compra a nombre de otro cliente (`"cliente": 2`) | La orden queda a su nombre | 201 con su propio cliente |
+| Cliente de la tienda `maria` pide el pedido de `luis` (`/api/pedidos/3/`) | 404 | 404 |
+| Cantidad fuera de rango (0 jabas, 0 unidades) | 400 | 400 con el mensaje de la regla |
+| Producto inexistente | 400 | 400 "El producto no existe." |
+| Cambio de estado no permitido (PENDIENTE → ENTREGADO) | 400 | 400 "No se puede pasar de PENDIENTE a ENTREGADO" |
+| `total`, `numero` o `registrado_por` alterados en el JSON | Se ignoran | 201 con el total calculado por Django y el usuario autenticado |
+| Observación `<script>alert("hack")</script>` | Se guarda como texto y React lo muestra como texto | React lo muestra literal; no se ejecuta |
+| Respuestas de la API con contraseñas | Ninguna | `/api/me/`, `/api/ordenes/` y `/api/clientes/` no contienen `password` |
+| Token borrado en el servidor (`/api/logout/`) y nueva petición | 401 y vuelta al login | 401 y React muestra el login |
+| `check --deploy` con variables de producción | Sin advertencias críticas | Solo `W021` (HSTS preload), que requiere un dominio real |
+
+### Ejecución con variables de entorno (PowerShell)
+```powershell
+# Desarrollo: no hace falta definir nada (DEBUG=True y clave de desarrollo)
+python manage.py runserver
+# Simular producción
+$env:DJANGO_DEBUG="False"
+$env:DJANGO_SECRET_KEY="una-clave-larga-y-aleatoria"
+$env:DJANGO_ALLOWED_HOSTS="avicontrol.pe"
+python manage.py check --deploy
+```
+El archivo `.env` real y las claves no se suben al repositorio (`.gitignore`); `.env.example` muestra solo los nombres de las variables. Usuarios de prueba: `administrador`, `operador`, `santarosa`, `granjero` (tienda: `maria`, `luis`).

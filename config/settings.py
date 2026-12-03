@@ -10,22 +10,44 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+# ==========================================================
+# Laboratorio 15: configuración segura con variables de entorno
+# Los valores sensibles ya NO se escriben en el código:
+#   DJANGO_DEBUG          "True" en desarrollo, "False" en producción
+#   DJANGO_SECRET_KEY     clave secreta (obligatoria cuando DEBUG es False)
+#   DJANGO_ALLOWED_HOSTS  dominios permitidos separados por comas
+# En PowerShell:  $env:DJANGO_DEBUG="False"; $env:DJANGO_SECRET_KEY="..."
+# Ver el archivo .env.example (el .env real nunca se sube al repositorio).
+# ==========================================================
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True') == 'True'
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-)rie&gkyu#2&8tam$v#plo!2g(+3ep)!@*o3o30t*@o@*#01o9'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '')
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured('Defina DJANGO_SECRET_KEY: es obligatoria cuando DEBUG es False.')
+    # Solo para desarrollo local: una clave fija y pública, inútil en producción.
+    SECRET_KEY = 'django-insecure-solo-para-desarrollo-local-avicontrol'
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
 
-ALLOWED_HOSTS = []
+# Medidas que solo tienen sentido con HTTPS: se activan únicamente en producción.
+if not DEBUG:
+    SECURE_SSL_REDIRECT = True          # toda petición HTTP se redirige a HTTPS
+    SESSION_COOKIE_SECURE = True        # la cookie de sesión solo viaja por HTTPS
+    CSRF_COOKIE_SECURE = True           # la cookie CSRF solo viaja por HTTPS
+    SECURE_HSTS_SECONDS = 3600          # el navegador recuerda usar HTTPS durante 1 hora (valor de prueba)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    X_FRAME_OPTIONS = 'DENY'            # la app no se puede incrustar en un iframe (clickjacking)
 
 
 # Application definition
@@ -37,9 +59,19 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    # Terceros
+    'rest_framework',   # API REST (Lab 08)
+    'rest_framework.authtoken',  # Tokens de inicio de sesión (Lab 15): tabla authtoken_token
+    'corsheaders',      # Permite que React (puerto 5173) consuma la API (Lab 12)
+    # App base del proyecto (core): granjas, galpones, lotes, sanidad, producción
     'granjas',
-    'rest_framework',
-    'corsheaders',
+    # Laboratorio 13 - Parte 1: tienda en línea simple de huevos AviControl (B2C)
+    'catalogo',         # Productos que se muestran y se venden
+    'pedidos',          # Pedido (cabecera) y sus líneas (detalle)
+    # Laboratorio 13 - Parte 2: proyecto integrador, comercio B2B de AviControl
+    'clientes',         # Distribuidoras, bodegas y mercados que compran jabas
+    'ventas',           # Orden de venta (principal), detalle y pago
+    'despachos',        # Entrega de las órdenes con su transporte
 ]
 
 MIDDLEWARE = [
@@ -106,9 +138,9 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/5.2/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'es-pe'  # mensajes de validación en español
 
-TIME_ZONE = 'UTC'
+TIME_ZONE = 'America/Lima'
 
 USE_I18N = True
 
@@ -124,6 +156,22 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+# ==========================================================
+# Laboratorio 15: autenticación con token y permisos por defecto
+# - TokenAuthentication: el cliente envía "Authorization: Token <clave>" en cada petición.
+# - SessionAuthentication: permite usar la API navegable con la sesión del admin.
+# - IsAuthenticated: TODA la API exige usuario autenticado salvo que un ViewSet diga lo contrario.
+# ==========================================================
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+}
 
 # Laboratorio 12: permitir peticiones del frontend de React en desarrollo.
 CORS_ALLOWED_ORIGINS = [
