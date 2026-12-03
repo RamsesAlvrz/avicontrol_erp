@@ -3,25 +3,51 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import F
-from rest_framework import status, viewsets
-from rest_framework.decorators import api_view
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
 from catalogo.models import Producto
 
 from .models import DetallePedido, Pago, Pedido
-from .serializers import CrearPedidoSerializer, PedidoSerializer
+from .serializers import CrearPedidoSerializer, PedidoCrearSerializer, PedidoSerializer
 
 # ==========================================================
 # Controladores de pedidos (Laboratorio 14 - Parte 1, Ejercicio 8)
 # ==========================================================
 
 
-class PedidoViewSet(viewsets.ReadOnlyModelViewSet):
-    """Consulta de pedidos con su detalle y pagos (GET /api/pedidos/ y /api/pedidos/{id}/)."""
+class PedidoViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
+                    mixins.CreateModelMixin, viewsets.GenericViewSet):
+    """
+    Lab 15 - Ejercicio 5: pedidos privados.
+      GET  /api/pedidos/       -> solo los pedidos del usuario (el administrador ve todos)
+      GET  /api/pedidos/{id}/  -> 404 si el pedido es de otro cliente
+      POST /api/pedidos/       -> alta validada con PedidoCrearSerializer
+    """
 
-    queryset = Pedido.objects.select_related('cliente').prefetch_related('detalles__producto', 'pagos')
-    serializer_class = PedidoSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = Pedido.objects.select_related('cliente').prefetch_related('detalles__producto', 'pagos')
+        if self.request.user.is_staff:
+            return qs
+        # Filtrar por el dueño: un pedido ajeno "no existe" para este usuario (404).
+        return qs.filter(cliente__usuario=self.request.user)
+
+    def get_serializer_class(self):
+        return PedidoCrearSerializer if self.action == 'create' else PedidoSerializer
+
+    def create(self, request, *args, **kwargs):
+        cliente = getattr(request.user, 'cliente_tienda', None)
+        if cliente is None:
+            raise PermissionDenied('Tu usuario no tiene una ficha de cliente.')
+        entrada = PedidoCrearSerializer(data=request.data, context={'cliente': cliente})
+        entrada.is_valid(raise_exception=True)          # 400 con el detalle de cada regla
+        pedido = entrada.save()
+        return Response(PedidoSerializer(pedido).data, status=status.HTTP_201_CREATED)
 
 
 class StockInsuficiente(Exception):
@@ -29,6 +55,7 @@ class StockInsuficiente(Exception):
 
 
 @api_view(['POST'])
+@permission_classes([IsAdminUser])   # Lab 15: el alta con varias líneas y cliente explícito es solo para el administrador
 def crear_pedido(request):
     """
     POST /api/pedidos/crear/  {"cliente": 1, "lineas": [{"producto": 1, "cantidad": 2}]}
@@ -86,6 +113,9 @@ def pagar_pedido(request, pk):
     """
     try:
         pedido = Pedido.objects.get(pk=pk)
+        # Lab 15: solo el dueño del pedido (o un administrador) puede pagarlo.
+        if not request.user.is_staff and pedido.cliente.usuario_id != request.user.id:
+            raise Pedido.DoesNotExist
     except Pedido.DoesNotExist:
         return Response({'detalle': 'El pedido no existe.'}, status=status.HTTP_404_NOT_FOUND)
     if pedido.estado != Pedido.PENDIENTE:

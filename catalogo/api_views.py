@@ -1,4 +1,5 @@
 from rest_framework import filters, viewsets
+from rest_framework.permissions import AllowAny, IsAdminUser
 
 from .models import Categoria, Producto
 from .serializers import CategoriaSerializer, ProductoSerializer
@@ -25,3 +26,9 @@ class ProductoViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['nombre', 'categoria__nombre']
     ordering_fields = ['precio', 'stock', 'nombre']
+
+    def get_permissions(self):
+        """Lab 15: ver el catálogo es público; crear, editar y eliminar solo un administrador."""
+        if self.action in ('list', 'retrieve'):
+            return [AllowAny()]
+        return [IsAdminUser()]

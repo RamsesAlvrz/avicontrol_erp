@@ -689,3 +689,63 @@ npm install
 npm run dev
 ```
 Abrir `http://localhost:5173/` (pestañas "Tienda de huevos" y "Órdenes de venta") y `http://127.0.0.1:8000/api/` (API navegable).
+
+---
+
+## Laboratorio 15 — Seguridad de la aplicación
+
+### Capas de seguridad aplicadas
+| Capa | Medida | Dónde |
+| --- | --- | --- |
+| Contraseñas | Se guardan con hash PBKDF2-SHA256 (`create_user`, `check_password`); nunca en texto plano | `auth_user.password` |
+| Autenticación | Login con token: `POST /api/login/` (`obtain_auth_token`) devuelve `{"token": ...}`; el cliente envía `Authorization: Token <clave>` | `config/urls.py`, `config/settings.py` (`REST_FRAMEWORK`) |
+| Permisos | `IsAuthenticated` por defecto; permisos por acción con `get_permissions` y por perfil (`ventas/permisos.py`) | ViewSets de `catalogo`, `pedidos`, `clientes`, `ventas`, `despachos` |
+| Datos propios | `get_queryset` filtra por `request.user`: un cliente solo ve sus pedidos u órdenes; lo ajeno responde 404 | `PedidoViewSet`, `OrdenVentaViewSet` |
+| Validación | `validate_<campo>` en los serializers; total, número, fecha y `registrado_por` los calcula el servidor (`read_only`) | `pedidos/serializers.py`, `ventas/serializers.py` |
+| React | Login, token en `localStorage`, interceptor que envía el token y vuelve al login ante un 401, botón Cerrar sesión, opciones según el perfil | `frontend/src/api.js`, `pages/Login.jsx`, `App.jsx` |
+| Configuración | `DEBUG`, `SECRET_KEY` y `ALLOWED_HOSTS` desde variables de entorno; cookies seguras, HTTPS y HSTS cuando `DEBUG=False` | `config/settings.py`, `.env.example` |
+
+### Perfiles del panel
+| Perfil | Cómo se define | Qué puede hacer |
+| --- | --- | --- |
+| Administrador | `is_staff = True` | Todo: clientes, productos, órdenes (incluido eliminar), despachos |
+| Operador | Grupo `Operador` | Ver clientes y productos, registrar órdenes, cambiar su estado y programar despachos; no elimina ni edita clientes |
+| Cliente mayorista | Usuario vinculado a `clientes.Cliente` | Ver y registrar solo sus propias órdenes |
+
+### Rutas de sesión
+| Método | Ruta | Respuesta |
+| --- | --- | --- |
+| POST | `/api/login/` | 200 con el token, o 400 si las credenciales son incorrectas |
+| GET | `/api/me/` | Usuario y perfil (sin contraseña) |
+| POST | `/api/logout/` | 204: borra el token en el servidor |
+
+### Tabla de pruebas de seguridad
+| Prueba | Resultado esperado | Resultado obtenido |
+| --- | --- | --- |
+| `GET /api/ordenes/` sin token | 401 | 401 "Las credenciales de autenticación no se proveyeron." |
+| Login con contraseña incorrecta | 400 sin token | 400 "No puede iniciar sesión con las credenciales proporcionadas." |
+| Operador elimina una orden | 403 | 403 |
+| Operador crea o edita un cliente | 403 | 403 |
+| Cliente `santarosa` pide la orden de otro cliente (`/api/ordenes/2/`) | 404, sin datos | 404 |
+| Cliente compra a nombre de otro cliente (`"cliente": 2`) | La orden queda a su nombre | 201 con su propio cliente |
+| Cliente de la tienda `maria` pide el pedido de `luis` (`/api/pedidos/3/`) | 404 | 404 |
+| Cantidad fuera de rango (0 jabas, 0 unidades) | 400 | 400 con el mensaje de la regla |
+| Producto inexistente | 400 | 400 "El producto no existe." |
+| Cambio de estado no permitido (PENDIENTE → ENTREGADO) | 400 | 400 "No se puede pasar de PENDIENTE a ENTREGADO" |
+| `total`, `numero` o `registrado_por` alterados en el JSON | Se ignoran | 201 con el total calculado por Django y el usuario autenticado |
+| Observación `<script>alert("hack")</script>` | Se guarda como texto y React lo muestra como texto | React lo muestra literal; no se ejecuta |
+| Respuestas de la API con contraseñas | Ninguna | `/api/me/`, `/api/ordenes/` y `/api/clientes/` no contienen `password` |
+| Token borrado en el servidor (`/api/logout/`) y nueva petición | 401 y vuelta al login | 401 y React muestra el login |
+| `check --deploy` con variables de producción | Sin advertencias críticas | Solo `W021` (HSTS preload), que requiere un dominio real |
+
+### Ejecución con variables de entorno (PowerShell)
+```powershell
+# Desarrollo: no hace falta definir nada (DEBUG=True y clave de desarrollo)
+python manage.py runserver
+# Simular producción
+$env:DJANGO_DEBUG="False"
+$env:DJANGO_SECRET_KEY="una-clave-larga-y-aleatoria"
+$env:DJANGO_ALLOWED_HOSTS="avicontrol.pe"
+python manage.py check --deploy
+```
+El archivo `.env` real y las claves no se suben al repositorio (`.gitignore`); `.env.example` muestra solo los nombres de las variables. Usuarios de prueba: `administrador`, `operador`, `santarosa`, `granjero` (tienda: `maria`, `luis`).

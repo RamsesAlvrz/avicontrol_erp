@@ -1,7 +1,10 @@
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
+from rest_framework.authtoken.views import obtain_auth_token
 from rest_framework.routers import DefaultRouter
+
+from config.api_auth import cerrar_sesion, yo
 
 from catalogo.api_views import CategoriaViewSet, ProductoViewSet
 from clientes.api_views import ClienteViewSet
@@ -36,7 +39,12 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('granjas/', include(('granjas.urls', 'granjas'), namespace='granjas')),
 
-    # Operaciones de negocio del pedido (Ejercicio 8): van antes del router.
+    # Lab 15: inicio de sesión con token (verifica el hash y devuelve {"token": "..."}).
+    path('api/login/', obtain_auth_token, name='api-login'),
+    path('api/me/', yo, name='api-me'),
+    path('api/logout/', cerrar_sesion, name='api-logout'),
+
+    # Operaciones de negocio del pedido (Lab 14, Ejercicio 8): van antes del router.
     path('api/pedidos/crear/', crear_pedido, name='crear-pedido'),
     path('api/pedidos/<int:pk>/pagar/', pagar_pedido, name='pagar-pedido'),
 

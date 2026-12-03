@@ -5,9 +5,12 @@ from django.db import transaction
 from django.db.models import F
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from .models import DetalleVenta, OrdenVenta, Pago, ProductoAvicola
+from .permisos import EsAdministrador, EsPersonal, es_personal
 from .serializers import CrearOrdenSerializer, OrdenVentaSerializer, ProductoAvicolaSerializer
 
 # ==========================================================
@@ -20,6 +23,12 @@ class ProductoAvicolaViewSet(viewsets.ModelViewSet):
     serializer_class = ProductoAvicolaSerializer
     filter_backends = [filters.SearchFilter]
     search_fields = ['categoria', 'descripcion']
+
+    def get_permissions(self):
+        # Lab 15: cualquier usuario autenticado ve el catálogo; solo el administrador lo modifica.
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticated()]
+        return [EsAdministrador()]
 
 
 class StockInsuficiente(Exception):
@@ -38,9 +47,20 @@ class OrdenVentaViewSet(viewsets.ModelViewSet):
     search_fields = ['numero', 'cliente__razon_social', 'cliente__ruc']
     http_method_names = ['get', 'post', 'patch', 'delete', 'head', 'options']
 
+    def get_permissions(self):
+        """Lab 15: permisos por acción."""
+        if self.action == 'destroy':
+            return [EsAdministrador()]                 # eliminar: solo administrador
+        if self.action in ('partial_update', 'update'):
+            return [EsPersonal()]                      # editar estado: administrador u operador
+        return [IsAuthenticated()]                     # listar, ver, crear y pagar: con sesión
+
     def get_queryset(self):
         # select_related / prefetch_related: una sola consulta para cliente y pocas para el detalle.
-        qs = OrdenVenta.objects.select_related('cliente').prefetch_related('detalles__producto', 'pagos')
+        qs = OrdenVenta.objects.select_related('cliente', 'registrado_por').prefetch_related('detalles__producto', 'pagos')
+        if not es_personal(self.request.user):
+            # Lab 15: un cliente mayorista solo ve SUS órdenes; las ajenas responden 404.
+            qs = qs.filter(cliente__usuario=self.request.user)
         estado = self.request.query_params.get('estado')
         return qs.filter(estado=estado) if estado else qs
 
@@ -49,10 +69,17 @@ class OrdenVentaViewSet(viewsets.ModelViewSet):
         entrada = CrearOrdenSerializer(data=request.data)
         entrada.is_valid(raise_exception=True)                 # 400 con el detalle del error
         datos = entrada.validated_data
+        cliente = datos['cliente']
+        if not es_personal(request.user):
+            # Un cliente solo puede comprar para sí mismo: el cliente sale de su usuario, no del JSON.
+            cliente = getattr(request.user, 'cliente_mayorista', None)
+            if cliente is None:
+                raise PermissionDenied('Tu usuario no está asociado a un cliente.')
         try:
             with transaction.atomic():                         # todo o nada
-                orden = OrdenVenta.objects.create(cliente=datos['cliente'],
-                                                  observacion=datos.get('observacion', ''))
+                orden = OrdenVenta.objects.create(cliente=cliente,
+                                                  observacion=datos.get('observacion', ''),
+                                                  registrado_por=request.user)   # quién registra: el servidor
                 total = Decimal('0.00')
                 for linea in datos['lineas']:
                     producto, jabas = linea['producto'], linea['cantidad_jabas']

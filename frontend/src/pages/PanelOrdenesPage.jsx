@@ -11,16 +11,33 @@ import OrdenDetallePage from './OrdenDetallePage'
 // API: GET /api/ordenes/?search=...&estado=...
 // Navegación con ESTADO LOCAL: si ordenId tiene valor se muestra el detalle;
 // si es null se muestra el listado (aún no se usa un enrutador).
+// Lab 15: recibe el perfil del usuario; el botón Eliminar solo se muestra al
+// administrador, pero quien realmente lo impide es el permiso del ViewSet (403).
 // ==========================================================
 const ESTADOS = ['PENDIENTE', 'PAGADO', 'EN_RUTA', 'ENTREGADO', 'CANCELADO']
 
-function PanelOrdenesPage() {
+function PanelOrdenesPage({ perfil }) {
   const [ordenes, setOrdenes] = useState([])
   const [buscar, setBuscar] = useState('')
   const [estado, setEstado] = useState('')
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
   const [ordenId, setOrdenId] = useState(null) // "ruta" actual: null = listado, número = detalle
+  const [aviso, setAviso] = useState('')
+  const esAdministrador = perfil === 'administrador'
+
+  async function eliminarOrden(orden) {
+    if (!window.confirm(`¿Eliminar la orden ${orden.numero}?`)) return
+    try {
+      await api.delete(`/ordenes/${orden.id}/`) // 204: se quita de la lista con filter()
+      setOrdenes((actuales) => actuales.filter((o) => o.id !== orden.id))
+      setAviso(`Orden ${orden.numero} eliminada.`)
+    } catch (err) {
+      const codigo = err.response?.status
+      setAviso(codigo === 403 ? 'No tienes permiso para eliminar (403).'
+        : err.response?.data?.detalle || 'No se pudo eliminar la orden.')
+    }
+  }
 
   useEffect(() => {
     if (ordenId !== null) return undefined // en el detalle no se recarga el listado
@@ -66,6 +83,7 @@ function PanelOrdenesPage() {
         </select>
       </div>
 
+      {aviso && <p className="aviso" role="status">{aviso}</p>}
       {cargando && <p role="status">Cargando órdenes...</p>}
       {!cargando && error && <p className="error-form" role="alert">{error}</p>}
       {!cargando && !error && ordenes.length === 0 && <p className="mensaje-vacio">No hay órdenes que coincidan.</p>}
@@ -76,7 +94,8 @@ function PanelOrdenesPage() {
           </thead>
           <tbody>
             {ordenes.map((orden) => (
-              <OrdenFila key={orden.id} orden={orden} onVerDetalle={setOrdenId} />
+              <OrdenFila key={orden.id} orden={orden} onVerDetalle={setOrdenId}
+                puedeEliminar={esAdministrador} onEliminar={eliminarOrden} />
             ))}
           </tbody>
         </table>
